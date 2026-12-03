@@ -106,7 +106,7 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
         binding.shortsPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
                 playAt(position)
-                viewModel.loadMoreIfNeeded(position)
+                viewModel.loadMoreIfNeeded(requireContext(), position)
             }
         })
 
@@ -117,8 +117,10 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
                 val start = viewModel.pendingStartIndex
                 if (start != null && start < list.size) {
                     viewModel.pendingStartIndex = null
+                    val force = viewModel.forcePlay
+                    viewModel.forcePlay = false
                     if (binding.shortsPager.currentItem == start) {
-                        if (currentPosition != start) playAt(start, force = true)
+                        if (currentPosition != start || force) playAt(start, force = true)
                     } else {
                         // onPageSelected pone el Short.
                         binding.shortsPager.setCurrentItem(start, false)

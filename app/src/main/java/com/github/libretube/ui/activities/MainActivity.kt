@@ -135,6 +135,7 @@ class MainActivity : AbstractPlayerHostActivity() {
     private val searchViewModel: SearchViewModel by viewModels()
     private val downloadViewModel: DownloadsViewModel by viewModels()
     private val playlistViewModel: PlaylistViewModel by viewModels()
+    private val shortsViewModel: com.github.libretube.ui.models.ShortsViewModel by viewModels()
 
     private var playlistExportFormat: ImportFormat = ImportFormat.NEWPIPE
     private var exportPlaylistId: String? = null
@@ -265,6 +266,9 @@ class MainActivity : AbstractPlayerHostActivity() {
         binding.bottomNav.setOnItemReselectedListener {
             if (it.itemId != navController.currentDestination?.id) {
                 navigateToBottomSelectedItem(it)
+            } else if (it.itemId == R.id.shortsFragment) {
+                // Tocar Shorts estando en Shorts: Shorts nuevos.
+                shortsViewModel.openFresh(this)
             } else {
                 val fragment = navHostFragment.childFragmentManager.fragments.firstOrNull()
                 tryScrollToTop(fragment?.requireView())
@@ -1237,6 +1241,12 @@ class MainActivity : AbstractPlayerHostActivity() {
         }
 
         searchItem.collapseActionView()
+
+        // Entrar a Shorts desde la barra: un feed propio y nuevo, no la fila abierta desde
+        // Descubrir / Para ti (esa la deja startFrom, que pasa por aquí con consumeFromRow).
+        if (item.itemId == R.id.shortsFragment && !shortsViewModel.consumeFromRow()) {
+            shortsViewModel.openFresh(this)
+        }
 
         return item.onNavDestinationSelected(navController)
     }

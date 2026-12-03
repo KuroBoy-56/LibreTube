@@ -35,6 +35,15 @@ class ShortsViewModel : ViewModel() {
     /** Posición pedida al abrir un Short desde el inicio (se consume una vez). */
     var pendingStartIndex: Int? = null
 
+    /** El Short en [pendingStartIndex] debe empezar aunque el reproductor ya esté en esa posición. */
+    var forcePlay = false
+
+    /** La sección se abrió desde una fila del inicio (startFrom): no se pide un feed nuevo. */
+    private var fromRow = false
+
+    /** Shorts ya vistos (los últimos [SEEN_MAX]): no vuelven a salir en los feeds nuevos. */
+    private var seen: LinkedHashSet<String>? = null
+
     private val _error = MutableLiveData<String?>(null)
     val error: LiveData<String?> = _error
 
@@ -64,10 +73,73 @@ class ShortsViewModel : ViewModel() {
         }
     }
 
-    /** Carga la página siguiente si quedan pocos Shorts por ver. */
-    fun loadMoreIfNeeded(position: Int) {
-        val size = _shorts.value.orEmpty().size
-        if (position >= size - 4) loadMore()
+    /** Carga la página siguiente si quedan pocos Shorts por ver; el Short en [position] cuenta como visto. */
+    fun loadMoreIfNeeded(context: Context, position: Int) {
+        val list = _shorts.value.orEmpty()
+        list.getOrNull(position)?.let { markSeen(context, it.videoId) }
+        if (position >= list.size - 4) loadMore()
+    }
+
+    /** Se entró a Shorts desde la barra: devuelve si fue desde una fila (y lo olvida). */
+    fun consumeFromRow(): Boolean = fromRow.also { fromRow = false }
+
+    /**
+     * Shorts nuevos al entrar a la sección (o al tocarla otra vez): nada de la lista anterior
+     * (ni la fila abierta desde Descubrir / Para ti), el feed de YouTube mezclado con Shorts del
+     * tema que recomienda el algoritmo, sin los ya vistos.
+     */
+    fun openFresh(context: Context) {
+        val appContext = context.applicationContext
+        loadSeen(appContext)
+        loadJob?.cancel()
+        nextToken = null
+        started = true
+        _error.value = null
+        _shorts.value = emptyList()
+        pendingStartIndex = 0
+        forcePlay = true
+        loadJob = viewModelScope.launch {
+            val feed = runCatching { ShortsRepository.firstPage() }
+                .onFailure { Log.e(TAG, "fresh feed", it) }.getOrNull()
+            val more = feed?.nextToken?.let { token ->
+                runCatching { ShortsRepository.nextPage(token) }.getOrNull()
+            }
+            nextToken = more?.nextToken ?: feed?.nextToken
+            val feedItems = feed?.items.orEmpty() + more?.items.orEmpty()
+            val recommendation = runCatching { AlgoritmoHelper.obtenerRecomendacion(appContext) }.getOrDefault("")
+            val topicItems = if (recommendation.isNotBlank() && recommendation !in listOf("tendencias", "Unknown", "default")) {
+                runCatching { ShortsRepository.search(recommendation).items.shuffled() }.getOrDefault(emptyList())
+            } else emptyList()
+            if (feedItems.isEmpty() && topicItems.isEmpty()) {
+                started = false
+                _error.value = "No se pudieron cargar los Shorts"
+                return@launch
+            }
+            // Uno del feed y uno del tema, alternados.
+            val mixed = ArrayList<ShortItem>()
+            for (i in 0 until maxOf(feedItems.size, topicItems.size)) {
+                feedItems.getOrNull(i)?.let { mixed.add(it) }
+                topicItems.getOrNull(i)?.let { mixed.add(it) }
+            }
+            append(mixed)
+            if (_shorts.value.orEmpty().size < 4) loadMore()
+        }
+    }
+
+    private fun loadSeen(context: Context) {
+        if (seen != null) return
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(SEEN_KEY, "").orEmpty()
+        seen = LinkedHashSet(saved.split(',').filter { it.isNotBlank() })
+    }
+
+    private fun markSeen(context: Context, videoId: String) {
+        loadSeen(context)
+        val set = seen ?: return
+        set.remove(videoId)
+        set.add(videoId)
+        while (set.size > SEEN_MAX) set.remove(set.first())
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(SEEN_KEY, set.joinToString(",")).apply()
     }
 
     fun loadMore() {
@@ -164,6 +236,7 @@ class ShortsViewModel : ViewModel() {
      * después el feed.
      */
     fun startFrom(items: List<ShortItem>, index: Int) {
+        fromRow = true
         val rest = _shorts.value.orEmpty().filter { s -> items.none { it.videoId == s.videoId } }
         _shorts.value = items + rest
         pendingStartIndex = index
@@ -188,7 +261,8 @@ class ShortsViewModel : ViewModel() {
     private fun append(items: List<ShortItem>) {
         val current = _shorts.value.orEmpty()
         val known = current.map { it.videoId }.toHashSet()
-        val fresh = items.filter { known.add(it.videoId) }
+        val alreadySeen = seen.orEmpty()
+        val fresh = items.filter { it.videoId !in alreadySeen && known.add(it.videoId) }
         if (fresh.isNotEmpty()) _shorts.value = current + fresh
     }
 
@@ -196,5 +270,8 @@ class ShortsViewModel : ViewModel() {
         private const val TAG = "ShortsViewModel"
         private const val SEARCH_PAGES = 3
         private const val FEED_PAGES = 12
+        private const val SEEN_MAX = 400
+        private const val PREFS = "shorts_feed"
+        private const val SEEN_KEY = "seen"
     }
 }
