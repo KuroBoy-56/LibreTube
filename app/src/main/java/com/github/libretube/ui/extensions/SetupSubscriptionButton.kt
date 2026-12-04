@@ -6,6 +6,7 @@ import com.github.libretube.R
 import com.github.libretube.api.SubscriptionHelper
 import com.github.libretube.constants.PreferenceKeys
 import com.github.libretube.helpers.PreferenceHelper
+import com.github.libretube.util.CrashManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.CoroutineScope
@@ -40,10 +41,14 @@ fun TextView.setupSubscriptionButton(
     }
 
     CoroutineScope(Dispatchers.IO).launch {
-        subscribed = isSubscribed ?: SubscriptionHelper.isSubscribed(channelId) ?: false
+        try {
+            subscribed = isSubscribed ?: SubscriptionHelper.isSubscribed(channelId) ?: false
 
-        withContext(Dispatchers.Main) {
-            updateUIStateAndNotifyObservers()
+            withContext(Dispatchers.Main) {
+                updateUIStateAndNotifyObservers()
+            }
+        } catch (e: Throwable) {
+            CrashManager.report("ERROR_SUSCRIPCION", e)
         }
     }
 
@@ -62,31 +67,41 @@ fun TextView.setupSubscriptionButton(
                 } else {
                     SubscriptionHelper.unsubscribe(channelId)
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (e: Throwable) {
+                CrashManager.report("ERROR_SUSCRIPCION", e)
             }
         }
         subscribed = subscribe
-        updateUIStateAndNotifyObservers()
+        // También lo llama "Deshacer" de la Snackbar, fuera del try del clic.
+        try {
+            updateUIStateAndNotifyObservers()
+        } catch (e: Throwable) {
+            CrashManager.report("ERROR_SUSCRIPCION", e)
+        }
     }
 
     setOnClickListener {
         CoroutineScope(Dispatchers.Main).launch {
-            val willSubscribe = !subscribed
+            try {
+                val willSubscribe = !subscribed
 
-            if (!willSubscribe) {
-                Snackbar
-                    .make(
-                        rootView,
-                        context.getString(R.string.unsubscribe_snackbar_message, channelName),
-                        Snackbar.LENGTH_SHORT
-                    )
-                    .setAction(R.string.undo) {
-                        setSubscriptionState(true)
-                    }.show()
+                if (!willSubscribe) {
+                    Snackbar
+                        .make(
+                            rootView,
+                            context.getString(R.string.unsubscribe_snackbar_message, channelName),
+                            Snackbar.LENGTH_SHORT
+                        )
+                        .setAction(R.string.undo) {
+                            setSubscriptionState(true)
+                        }.show()
+                }
+
+                setSubscriptionState(willSubscribe)
+            } catch (e: Throwable) {
+                // Un fallo al suscribirse no debe cerrar la app: se avisa al panel con el detalle.
+                CrashManager.report("ERROR_SUSCRIPCION", e)
             }
-
-            setSubscriptionState(willSubscribe)
         }
     }
 }

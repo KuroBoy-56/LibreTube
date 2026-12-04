@@ -62,6 +62,7 @@ import com.github.libretube.ui.adapters.ShortsPagerAdapter
 import com.github.libretube.ui.models.CommentsViewModel
 import com.github.libretube.ui.models.ShortsViewModel
 import com.github.libretube.ui.sheets.CommentsSheet
+import com.github.libretube.util.CrashManager
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -801,7 +802,7 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
                         } else {
                             SubscriptionHelper.unsubscribe(channelId)
                         }
-                    }.onFailure { Log.e(TAG, "subscribe", it) }
+                    }.onFailure { Log.e(TAG, "subscribe", it); CrashManager.report("ERROR_SUSCRIPCION", it) }
                 }
             }
         }
