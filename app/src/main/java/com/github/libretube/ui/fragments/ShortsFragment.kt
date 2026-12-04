@@ -55,6 +55,7 @@ import com.github.libretube.extensions.toID
 import com.github.libretube.helpers.ImageHelper
 import com.github.libretube.helpers.IntentHelper
 import com.github.libretube.helpers.NavigationHelper
+import com.github.libretube.db.DatabaseHelper
 import com.github.libretube.helpers.PlayerHelper
 import com.github.libretube.helpers.ShortsMediaSources
 import com.github.libretube.ui.activities.MainActivity
@@ -665,6 +666,17 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
             player.prepare()
             player.playWhenReady = isResumed
             startProgressUpdates()
+
+            // Al historial como cualquier video visto (los Shorts usan su propio reproductor, no el servicio).
+            if (PlayerHelper.watchHistoryEnabled) {
+                launch(Dispatchers.IO) {
+                    runCatching {
+                        DatabaseHelper.addToWatchHistory(
+                            streams.toStreamItem(item.videoId).toWatchHistoryItem(item.videoId).copy(isShort = true)
+                        )
+                    }.onFailure { Log.e(TAG, "history ${item.videoId}", it) }
+                }
+            }
 
             // Los dos siguientes se cargan mientras este se ve.
             list.drop(position + 1).take(2).forEach { streamsFor(it.videoId) }
