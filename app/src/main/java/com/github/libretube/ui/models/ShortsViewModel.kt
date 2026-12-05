@@ -88,14 +88,16 @@ class ShortsViewModel : ViewModel() {
      * (ni la fila abierta desde Descubrir / Para ti), el feed de YouTube mezclado con Shorts del
      * tema que recomienda el algoritmo, sin los ya vistos.
      */
-    fun openFresh(context: Context) {
+    fun openFresh(context: Context, first: ShortItem? = null) {
         val appContext = context.applicationContext
         loadSeen(appContext)
         loadJob?.cancel()
         nextToken = null
         started = true
         _error.value = null
-        _shorts.value = emptyList()
+        // Desde el historial: ese Short primero (aunque ya se haya visto), después el feed nuevo.
+        _shorts.value = listOfNotNull(first)
+        fromRow = first != null
         pendingStartIndex = 0
         forcePlay = true
         loadJob = viewModelScope.launch {

@@ -77,6 +77,7 @@ import com.github.libretube.ui.dialogs.ImportTempPlaylistDialog
 import com.github.libretube.ui.extensions.onSystemInsets
 import com.github.libretube.ui.fragments.DownloadsFragment
 import com.github.libretube.ui.fragments.ShortsFragment
+import com.github.libretube.api.ShortItem
 import com.github.libretube.ui.models.DownloadsViewModel
 import com.github.libretube.ui.models.PlaylistViewModel
 import com.github.libretube.ui.models.SearchViewModel
@@ -1232,6 +1233,12 @@ class MainActivity : AbstractPlayerHostActivity() {
     /** Abre la sección Shorts desde la fila de Shorts del inicio. */
     fun openShortsTab() {
         binding.bottomNav.selectedItemId = R.id.shortsFragment
+    }
+
+    /** Un Short del historial se abre en su reproductor vertical, seguido de un feed nuevo del algoritmo. */
+    fun openShortFromHistory(videoId: String, title: String?, thumbnail: String?, channel: String?) {
+        shortsViewModel.openFresh(this, ShortItem(videoId, thumbnail.orEmpty(), title, channel))
+        openShortsTab()
     }
 
     private fun navigateToBottomSelectedItem(item: MenuItem): Boolean {

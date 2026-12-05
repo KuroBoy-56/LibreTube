@@ -39,7 +39,9 @@ import com.github.libretube.enums.PlaylistType
 import com.github.libretube.extensions.TAG
 import com.github.libretube.helpers.ImageHelper
 import com.github.libretube.helpers.NavBarHelper
+import com.github.libretube.extensions.toID
 import com.github.libretube.helpers.NavigationHelper
+import com.github.libretube.ui.activities.MainActivity
 import com.github.libretube.helpers.PreferenceHelper
 import com.github.libretube.ui.adapters.PlaylistBookmarkAdapter
 import com.github.libretube.ui.adapters.PlaylistsAdapter
@@ -80,7 +82,13 @@ class LibraryFragment : DynamicLayoutManagerFragment(R.layout.fragment_library) 
         super.onViewCreated(view, savedInstanceState)
 
         customHistoryAdapter = HistoryCarouselAdapter(requireContext()) { streamItem ->
-            NavigationHelper.navigateVideo(requireContext(), com.github.libretube.parcelable.PlayerData(videoId = streamItem.url))
+            val main = activity as? MainActivity
+            val videoId = streamItem.url?.toID()
+            if (streamItem.isShort && main != null && videoId != null) {
+                main.openShortFromHistory(videoId, streamItem.title, streamItem.thumbnail, streamItem.uploaderName)
+            } else {
+                NavigationHelper.navigateVideo(requireContext(), com.github.libretube.parcelable.PlayerData(videoId = streamItem.url))
+            }
         }
 
         binding.historyCarouselRv.adapter = customHistoryAdapter
