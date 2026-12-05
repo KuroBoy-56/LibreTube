@@ -372,6 +372,17 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
         }
     }
 
+    /**
+     * Quita la miniatura de la página donde está el video. Si quedara, un Short horizontal o
+     * cuadrado (que se ve completo) la mostraría ampliada arriba y abajo en vez de negro.
+     * Se busca desde el propio reproductor: currentHolder() puede no encontrar la página.
+     */
+    private fun hideThumbnailUnderVideo() {
+        currentHolder()?.binding?.shortThumbnail?.isVisible = false
+        if (pipOverlay != null) return // el video está en la capa de PiP, no en su página
+        (playerView?.parent?.parent as? View)?.findViewById<View>(R.id.short_thumbnail)?.isVisible = false
+    }
+
     /** Capa encima de toda la app con el video, mientras se ve en imagen en imagen. */
     private var pipOverlay: FrameLayout? = null
 
@@ -572,10 +583,10 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
                 override fun onPlaybackStateChanged(playbackState: Int) {
                     currentHolder()?.binding?.shortBuffering?.isVisible =
                         playbackState == Player.STATE_BUFFERING
-                    if (playbackState == Player.STATE_READY) {
-                        currentHolder()?.binding?.shortThumbnail?.isVisible = false
-                    }
+                    if (playbackState == Player.STATE_READY) hideThumbnailUnderVideo()
                 }
+
+                override fun onRenderedFirstFrame() = hideThumbnailUnderVideo()
 
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     if (isPlaying) currentHolder()?.binding?.shortPlayIcon?.isVisible = false
