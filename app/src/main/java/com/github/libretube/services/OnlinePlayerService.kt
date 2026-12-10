@@ -30,18 +30,19 @@ import com.github.libretube.db.DatabaseHelper
 import com.github.libretube.extensions.TAG
 import com.github.libretube.extensions.parcelable
 import com.github.libretube.extensions.setMetadata
-import com.github.libretube.extensions.toastFromMainDispatcher
 import com.github.libretube.extensions.toastFromMainThread
 import com.github.libretube.extensions.updateParameters
 import com.github.libretube.helpers.PlayerHelper
 import com.github.libretube.helpers.PlayerHelper.getSubtitleRoleFlags
 import com.github.libretube.helpers.ProxyHelper
+import com.github.libretube.helpers.StreamFallback
 import com.github.libretube.parcelable.PlayerData
 import com.github.libretube.player.SabrMediaSource
 import com.github.libretube.player.manifest.SabrManifest
 import com.github.libretube.util.DeArrowUtil
 import com.github.libretube.util.PlayingQueue
 import com.github.libretube.util.YoutubeHlsPlaylistParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,7 +65,13 @@ open class OnlinePlayerService : AbstractPlayerService() {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     private var fetchVideoInfoJob: Job? = null
-    private var retryCount = 0
+
+    // Fuentes del video actual (SABR, HLS de visionOS, DASH) y cuál se está usando.
+    private var sourceKinds: List<StreamFallback.Kind> = emptyList()
+    private var sourceIndex = 0
+    // Si ya se volvió a extraer el video (enlaces nuevos) tras fallar todas las fuentes.
+    private var reextracted = false
+    private var stallWatcher: StreamFallback.StallWatcher? = null
 
     private val playerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
@@ -76,18 +83,8 @@ open class OnlinePlayerService : AbstractPlayerService() {
                 return
             }
 
-            if (retryCount < 2) {
-                retryCount++
-                Log.w(TAG(), "Player error: ${error.errorCodeName}. Retrying ($retryCount/2)...")
-                scope.launch {
-                    startPlayback()
-                }
-            } else {
-                if (com.github.libretube.helpers.NetworkHelper.isNetworkAvailable(this@OnlinePlayerService) &&
-                    error.errorCode != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED) {
-                    toastFromMainThread(error.localizedMessage ?: "Unknown error")
-                }
-            }
+            Log.w(TAG(), "Player error: ${error.errorCodeName}", error)
+            fallBack(error.localizedMessage)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -96,11 +93,9 @@ open class OnlinePlayerService : AbstractPlayerService() {
                     if (!isTransitioning) playNextVideo()
                 }
 
-                Player.STATE_IDLE -> {
-                    onDestroy()
-                }
-
-                Player.STATE_BUFFERING -> {}
+                // Antes STATE_IDLE cerraba el servicio: un error lo dejaba en IDLE y el video se
+                // quedaba cargando para siempre, sin poder probar otra fuente.
+                Player.STATE_IDLE, Player.STATE_BUFFERING -> {}
                 Player.STATE_READY -> {
                     if (PlayerHelper.watchHistoryEnabled) {
                         scope.launch(Dispatchers.IO) {
@@ -132,6 +127,13 @@ open class OnlinePlayerService : AbstractPlayerService() {
         if (!playerData.keepQueue) PlayingQueue.clear()
 
         exoPlayer?.addListener(playerListener)
+        exoPlayer?.let { player ->
+            stallWatcher?.let(player::removeListener)
+            stallWatcher = StreamFallback.StallWatcher(player) {
+                Log.w(TAG(), "Stream stalled")
+                fallBack(null)
+            }.also(player::addListener)
+        }
         trackSelector?.updateParameters {
             setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnlyPlayer)
         }
@@ -146,20 +148,28 @@ open class OnlinePlayerService : AbstractPlayerService() {
         fetchVideoInfoJob?.cancelAndJoin()
 
         fetchVideoInfoJob = scope.launch {
+            var error: Exception? = null
+            // Un segundo intento si la extracción falla (red inestable, PO token que no llegó).
             streams = withContext(Dispatchers.IO) {
-                try {
-                    MediaServiceRepository.instance.getStreams(videoId).let {
-                        DeArrowUtil.deArrowStreams(it, videoId)
+                repeat(2) {
+                    try {
+                        return@withContext MediaServiceRepository.instance.getStreams(videoId).let {
+                            DeArrowUtil.deArrowStreams(it, videoId)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.e(TAG(), e.stackTraceToString())
+                        error = e
                     }
-                }  catch (e: Exception) {
-                    Log.e(TAG(), e.stackTraceToString())
-                    if (com.github.libretube.helpers.NetworkHelper.isNetworkAvailable(this@OnlinePlayerService) &&
-                        e !is java.net.UnknownHostException) {
-                        toastFromMainDispatcher(e.localizedMessage.orEmpty())
-                    }
-                    return@withContext null
                 }
-            } ?: return@launch
+                null
+            } ?: run {
+                withContext(Dispatchers.Main) { giveUp(error?.localizedMessage) }
+                return@launch
+            }
+            sourceKinds = StreamFallback.kinds(streams!!)
+            sourceIndex = 0
 
             streams?.toStreamItem(videoId)?.let {
                 PlayingQueue.updateCurrent(it)
@@ -177,8 +187,7 @@ open class OnlinePlayerService : AbstractPlayerService() {
             }
 
             withContext(Dispatchers.Main) {
-                setStreamSource()
-                configurePlayer(timestampMs)
+                if (setStreamSource()) configurePlayer(timestampMs)
             }
         }
 
@@ -228,19 +237,65 @@ open class OnlinePlayerService : AbstractPlayerService() {
 
     override fun navigateVideo(videoId: String) {
         this.streams = null
-        this.retryCount = 0
+        reextracted = false
+        setPlaybackError(null)
 
         super.navigateVideo(videoId)
     }
 
-    private fun setStreamSource() {
+    override fun onDestroy() {
+        stallWatcher?.stop()
+        super.onDestroy()
+    }
+
+    /**
+     * La fuente falló o se trabó: sigue con la próxima desde el mismo segundo; si no quedan,
+     * vuelve a extraer el video una vez (enlaces nuevos) y, si tampoco, avisa a la pantalla.
+     */
+    private fun fallBack(message: String?) {
         val streams = streams ?: return
+        stallWatcher?.stop()
+        val player = exoPlayer ?: return
+        val position = player.currentPosition
+        sourceKinds.getOrNull(sourceIndex)?.let(StreamFallback::failed)
+
+        when {
+            sourceIndex + 1 < sourceKinds.size -> {
+                sourceIndex++
+                Log.w(TAG(), "Trying ${sourceKinds[sourceIndex]}")
+                if (!setStreamSource()) return
+                if (!streams.isLive) player.seekTo(position)
+                player.prepare()
+            }
+
+            !reextracted -> {
+                reextracted = true
+                if (!streams.isLive) startTimestampSeconds = position / 1000
+                scope.launch { startPlayback() }
+            }
+
+            else -> giveUp(message)
+        }
+    }
+
+    private fun giveUp(message: String?) {
+        stallWatcher?.stop()
+        val text = message?.takeIf { it.isNotBlank() } ?: getString(R.string.unknown_error)
+        setPlaybackError(
+            PlaybackException(text, null, ERROR_PLAYBACK_FAILED, Bundle.EMPTY)
+        )
+        toastFromMainThread(text)
+    }
+
+    /** Pone la fuente [sourceKinds]`[`[sourceIndex]`]`; false si no hay ninguna que sirva. */
+    private fun setStreamSource(): Boolean {
+        val streams = streams ?: return false
 
         // CIRUGÍA: Try-catch para evitar que un error de red o manifiesto tumbe el servicio
         try {
-            when {
+            when (sourceKinds.getOrNull(sourceIndex)) {
                 // 1. VOD: Motor SABR (Solo videos normales)
-                !streams.isLive && streams.serverAbrStreamingUrl != null && streams.videoPlaybackUstreamerConfig != null -> {
+                StreamFallback.Kind.SABR -> {
                     val sabrMediaSourceFactory = SabrMediaSource.Factory(
                         SabrManifest(videoId, streams)
                     )
@@ -290,36 +345,31 @@ open class OnlinePlayerService : AbstractPlayerService() {
                     }.toList()
 
                     exoPlayer?.setMediaSource(MergingMediaSource(*mediaSources.toTypedArray()))
-                    return
                 }
 
-                // 2. EN VIVO: Forzamos HLS primero (El más estable para directos)
-                streams.isLive && streams.hls != null -> {
+                // 2. HLS del cliente visionOS (sin PO token): primero en los En Vivo, respaldo en VOD
+                StreamFallback.Kind.HLS -> {
                     val hlsMediaSourceFactory = HlsMediaSource.Factory(PlayerHelper.getCacheDataSourceFactory(this@OnlinePlayerService))
                         .setPlaylistParserFactory(YoutubeHlsPlaylistParser.Factory())
 
                     val mediaItem = createMediaItem(
-                        ProxyHelper.rewriteUrlUsingProxyPreference(streams.hls).toUri(),
+                        ProxyHelper.rewriteUrlUsingProxyPreference(streams.hls!!).toUri(),
                         MimeTypes.APPLICATION_M3U8,
                         streams
                     )
                     val mediaSource = hlsMediaSourceFactory.createMediaSource(mediaItem)
 
                     exoPlayer?.setMediaSource(mediaSource)
-                    return
                 }
 
-                // 3. EN VIVO: Fallback a DASH si HLS no existe
-                // (el extractor devuelve "" en vez de null cuando no hay manifiesto DASH)
-                streams.isLive && !streams.dash.isNullOrBlank() -> {
-                    val dashUri = ProxyHelper.rewriteUrlUsingProxyPreference(streams.dash).toUri()
+                // 3. EN VIVO: el manifiesto DASH de YouTube
+                StreamFallback.Kind.DASH -> if (streams.isLive) {
+                    val dashUri = ProxyHelper.rewriteUrlUsingProxyPreference(streams.dash!!).toUri()
                     val mediaItem = createMediaItem(dashUri, MimeTypes.APPLICATION_MPD, streams)
                     exoPlayer?.setMediaItem(mediaItem)
-                }
-
-                // 4. VOD: DASH (Generado internamente)
-                // Solo las pistas que no son SABR ("sabr://..." no se pueden reproducir por DASH).
-                !streams.isLive && streams.videoStreams.any { it.url?.startsWith("sabr://") != true } -> {
+                } else {
+                    // 4. VOD: DASH (Generado internamente)
+                    // Solo las pistas que no son SABR ("sabr://..." no se pueden reproducir por DASH).
                     val dashUri = PlayerHelper.createDashSource(
                         streams.copy(videoStreams = streams.videoStreams.filter {
                             it.url?.startsWith("sabr://") != true
@@ -330,30 +380,17 @@ open class OnlinePlayerService : AbstractPlayerService() {
                     exoPlayer?.setMediaItem(mediaItem)
                 }
 
-                // 5. VOD: Fallback a HLS
-                streams.hls != null -> {
-                    val hlsMediaSourceFactory = HlsMediaSource.Factory(PlayerHelper.getCacheDataSourceFactory(this@OnlinePlayerService))
-                        .setPlaylistParserFactory(YoutubeHlsPlaylistParser.Factory())
-
-                    val mediaItem = createMediaItem(
-                        ProxyHelper.rewriteUrlUsingProxyPreference(streams.hls).toUri(),
-                        MimeTypes.APPLICATION_M3U8,
-                        streams
-                    )
-                    val mediaSource = hlsMediaSourceFactory.createMediaSource(mediaItem)
-
-                    exoPlayer?.setMediaSource(mediaSource)
-                    return
-                }
-
-                else -> {
-                    toastFromMainThread(R.string.unknown_error)
-                    return
+                null -> {
+                    giveUp(null)
+                    return false
                 }
             }
+            return true
         } catch (e: Exception) {
             Log.e(TAG(), "Error crítico parseando el formato del video", e)
-            toastFromMainThread(R.string.unknown_error)
+            // Esta fuente no se pudo armar: la siguiente.
+            fallBack(e.localizedMessage)
+            return false
         }
     }
 

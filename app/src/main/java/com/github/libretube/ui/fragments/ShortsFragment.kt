@@ -58,6 +58,7 @@ import com.github.libretube.helpers.NavigationHelper
 import com.github.libretube.db.DatabaseHelper
 import com.github.libretube.helpers.PlayerHelper
 import com.github.libretube.helpers.ShortsMediaSources
+import com.github.libretube.helpers.StreamFallback
 import com.github.libretube.ui.activities.MainActivity
 import com.github.libretube.ui.adapters.ShortsPagerAdapter
 import com.github.libretube.ui.models.CommentsViewModel
@@ -95,6 +96,12 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
     private var playerView: PlayerView? = null
     private var currentPosition = RecyclerView.NO_POSITION
     private var playJob: Job? = null
+
+    // Fuentes del Short que suena y cuál se usa (para pasar a la siguiente si falla).
+    private var sourceVideoId: String? = null
+    private var sourceStreams: Streams? = null
+    private var sourceKinds: List<StreamFallback.Kind> = emptyList()
+    private var sourceIndex = 0
     private var progressJob: Job? = null
     private val streamsRequests = LinkedHashMap<String, Deferred<Streams>>()
 
@@ -601,9 +608,15 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
 
                 override fun onPlayerError(error: PlaybackException) {
                     Log.e(TAG, "playback", error)
-                    context.let {
-                        Toast.makeText(it, R.string.unknown_error, Toast.LENGTH_SHORT).show()
+                    if (!playNextSource()) {
+                        Toast.makeText(context, R.string.unknown_error, Toast.LENGTH_SHORT).show()
                     }
+                }
+            })
+            addListener(StreamFallback.StallWatcher(this) {
+                Log.w(TAG, "stalled")
+                if (!playNextSource()) {
+                    Toast.makeText(context, R.string.unknown_error, Toast.LENGTH_SHORT).show()
                 }
             })
         }
@@ -667,7 +680,13 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
             adapter.setDetails(item.videoId, streams)
             if (holder.videoId == item.videoId) bindPage(holder, item, streams)
 
-            val source = ShortsMediaSources.create(requireContext(), item.videoId, streams)
+            sourceVideoId = item.videoId
+            sourceStreams = streams
+            sourceKinds = StreamFallback.kinds(streams)
+            sourceIndex = 0
+            val source = sourceKinds.firstOrNull()?.let {
+                ShortsMediaSources.create(requireContext(), item.videoId, streams, it)
+            }
             if (source == null) {
                 holder.binding.shortBuffering.isVisible = false
                 Toast.makeText(requireContext(), R.string.unknown_error, Toast.LENGTH_SHORT).show()
@@ -692,6 +711,24 @@ class ShortsFragment : Fragment(R.layout.fragment_shorts) {
             // Los dos siguientes se cargan mientras este se ve.
             list.drop(position + 1).take(2).forEach { streamsFor(it.videoId) }
         }
+    }
+
+    /**
+     * La fuente del Short actual falló o se trabó: sigue con la próxima (SABR → HLS de visionOS
+     * → DASH) desde el mismo segundo. False si ya no quedan.
+     */
+    private fun playNextSource(): Boolean {
+        val player = player ?: return false
+        val context = context ?: return false
+        val item = viewModel.shorts.value?.getOrNull(currentPosition) ?: return false
+        val streams = sourceStreams?.takeIf { sourceVideoId == item.videoId } ?: return false
+        sourceKinds.getOrNull(sourceIndex)?.let(StreamFallback::failed)
+        val kind = sourceKinds.getOrNull(++sourceIndex) ?: return false
+        val position = player.currentPosition
+        player.setMediaSource(ShortsMediaSources.create(context, item.videoId, streams, kind))
+        player.seekTo(position)
+        player.prepare()
+        return true
     }
 
     /** Los datos de un Short (una sola consulta por video, compartida con la precarga). */

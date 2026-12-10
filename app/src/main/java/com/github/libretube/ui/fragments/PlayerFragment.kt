@@ -209,16 +209,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
         }
     }
 
-    private var bufferingTimeoutTask: Runnable? = null
-
-    private var retryCount = 0
-    private val backupServers = listOf(
-        "https://pipedapi.tokhmi.xyz",
-        "https://pipedapi.adminforge.de",
-        "https://pi.pjsf.fr",
-        "https://pipedapi.kavin.rocks"
-    )
-
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (PlayerHelper.pipEnabled || PictureInPictureCompat.isInPictureInPictureMode(
@@ -251,10 +241,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
-            if (playbackState == Player.STATE_READY) {
-                retryCount = 0
-            }
-
             if (playbackState == Player.STATE_BUFFERING && streams.isLive &&
                 playerController.duration - playerController.currentPosition < 700
             ) {
@@ -276,21 +262,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
                 PictureInPictureCompat.isInPictureInPictureMode(requireActivity())
             ) {
                 activity?.finish()
-            }
-
-            if (playbackState == Player.STATE_BUFFERING) {
-                if (bufferingTimeoutTask == null) {
-                    bufferingTimeoutTask = Runnable {
-                        if (_binding != null && isAdded) {
-                            // SI EL BUFFER TARDA MUCHO, ES UN ENLACE ROTO O INSTANCIA LENTA
-                            // Forzamos un error de reproducción para activar la rotación automática
-                            onPlayerError(PlaybackException(null, null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED))
-                        }
-                    }
-                }
-                handler.postDelayed(bufferingTimeoutTask!!, PlayerHelper.MAX_BUFFER_DELAY)
-            } else {
-                bufferingTimeoutTask?.let { handler.removeCallbacks(it) }
             }
 
             super.onPlaybackStateChanged(playbackState)
@@ -332,38 +303,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
 
         override fun onPlayerError(error: PlaybackException) {
             super.onPlayerError(error)
-            if (isOffline) return
+            // El servicio ya prueba otra fuente (SABR → HLS de visionOS → DASH) desde el mismo
+            // segundo y vuelve a extraer el video; aquí solo se avisa cuando ya no pudo.
+            if (isOffline || error.errorCode != AbstractPlayerService.ERROR_PLAYBACK_FAILED) return
+            if (_binding == null || !isAdded) return
 
-            try {
-                activity?.runOnUiThread {
-                    if (_binding != null && isAdded) {
-                        if (retryCount < backupServers.size) {
-                            val nextServer = backupServers[retryCount]
-                            retryCount++
-
-                            com.github.libretube.helpers.PreferenceHelper.putString("api_url", nextServer)
-
-                            Snackbar.make(
-                                binding.root,
-                                "Enlace caído. Reconectando...",
-                                Snackbar.LENGTH_SHORT
-                            ).show()
-
-                            playerController.stop()
-                            playerController.clearMediaItems()
-                            playNextVideo(videoId)
-                        } else {
-                            Snackbar.make(
-                                binding.root,
-                                "Los servidores están saturados en este momento.",
-                                Snackbar.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+            Snackbar.make(
+                binding.root,
+                error.localizedMessage ?: getString(R.string.unknown_error),
+                Snackbar.LENGTH_INDEFINITE
+            ).setAction(R.string.retry) { playNextVideo(videoId) }.show()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {

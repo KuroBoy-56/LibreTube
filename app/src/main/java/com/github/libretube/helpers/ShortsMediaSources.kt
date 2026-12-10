@@ -16,24 +16,23 @@ import com.github.libretube.player.manifest.SabrManifest
 import com.github.libretube.util.YoutubeHlsPlaylistParser
 
 /**
- * La fuente de un Short con la misma elección que el reproductor principal
- * (`OnlinePlayerService.setStreamSource`, como en LibreTube original): SABR, si no DASH solo con
- * las pistas que no son SABR, y HLS al final.
+ * La fuente de un Short con la forma [kind] (el orden de intento lo da [StreamFallback.kinds],
+ * igual que en el reproductor principal).
  */
 object ShortsMediaSources {
     @OptIn(UnstableApi::class)
-    fun create(context: Context, videoId: String, streams: Streams): MediaSource? {
+    fun create(context: Context, videoId: String, streams: Streams, kind: StreamFallback.Kind): MediaSource {
         val dataSourceFactory = DefaultDataSource.Factory(context)
-        return when {
-            !streams.isLive && streams.serverAbrStreamingUrl != null && streams.videoPlaybackUstreamerConfig != null -> {
+        return when (kind) {
+            StreamFallback.Kind.SABR -> {
                 val mediaItem = MediaItem.Builder()
-                    .setUri(streams.serverAbrStreamingUrl.toUri())
+                    .setUri(streams.serverAbrStreamingUrl!!.toUri())
                     .setMimeType("application/vnd.yt-ump")
                     .build()
                 SabrMediaSource.Factory(SabrManifest(videoId, streams)).createMediaSource(mediaItem)
             }
 
-            !streams.isLive && streams.videoStreams.any { it.url?.startsWith("sabr://") != true } -> {
+            StreamFallback.Kind.DASH -> {
                 val dashUri = PlayerHelper.createDashSource(
                     streams.copy(videoStreams = streams.videoStreams.filter {
                         it.url?.startsWith("sabr://") != true
@@ -47,17 +46,16 @@ object ShortsMediaSources {
                 DashMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem)
             }
 
-            !streams.hls.isNullOrBlank() -> {
+            // HLS del cliente visionOS: no necesita PO token.
+            StreamFallback.Kind.HLS -> {
                 val mediaItem = MediaItem.Builder()
-                    .setUri(streams.hls.toUri())
+                    .setUri(streams.hls!!.toUri())
                     .setMimeType(MimeTypes.APPLICATION_M3U8)
                     .build()
                 HlsMediaSource.Factory(dataSourceFactory)
                     .setPlaylistParserFactory(YoutubeHlsPlaylistParser.Factory())
                     .createMediaSource(mediaItem)
             }
-
-            else -> null
         }
     }
 }

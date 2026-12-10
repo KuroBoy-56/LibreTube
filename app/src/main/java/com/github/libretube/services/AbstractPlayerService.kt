@@ -93,12 +93,6 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
             }
         }
 
-        override fun onPlayerError(error: PlaybackException) {
-            if (isOfflinePlayer) return
-            // show a toast on errors
-            toastFromMainThread(error.localizedMessage.orEmpty())
-        }
-
         override fun onPlaybackStateChanged(playbackState: Int) {
             super.onPlaybackStateChanged(playbackState)
 
@@ -425,6 +419,11 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
         isTransitioning = true
     }
 
+    /** Lo ven los controles (la pantalla del video); null lo quita. */
+    protected fun setPlaybackError(error: PlaybackException?) {
+        mediaLibrarySession?.setPlaybackException(error)
+    }
+
     private fun saveWatchPosition() {
         if (isTransitioning || !watchPositionsEnabled || !::videoId.isInitialized) return
 
@@ -547,5 +546,8 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
         val startServiceCommand = SessionCommand(START_SERVICE_ACTION, Bundle.EMPTY)
         val stopServiceCommand = SessionCommand(STOP_SERVICE_ACTION, Bundle.EMPTY)
         val runPlayerActionCommand = SessionCommand(RUN_PLAYER_COMMAND_ACTION, Bundle.EMPTY)
+
+        /** El servicio probó todas las fuentes y volvió a extraer sin éxito. */
+        const val ERROR_PLAYBACK_FAILED = PlaybackException.CUSTOM_ERROR_CODE_BASE + 1
     }
 }

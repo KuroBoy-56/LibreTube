@@ -74,8 +74,6 @@ object PlayerHelper {
 
     const val MAXIMUM_PLAYBACK_SPEED = 8f
 
-    const val MAX_BUFFER_DELAY = 10 * 60 * 1000L
-
     val repeatModes = listOf(
         Player.REPEAT_MODE_OFF to R.string.repeat_mode_none,
         Player.REPEAT_MODE_ONE to R.string.repeat_mode_current,
