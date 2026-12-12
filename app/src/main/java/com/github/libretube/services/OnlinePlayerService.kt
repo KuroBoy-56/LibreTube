@@ -300,7 +300,7 @@ open class OnlinePlayerService : AbstractPlayerService() {
                         SabrManifest(videoId, streams)
                     )
                     val mediaItem = createMediaItem(
-                        streams.serverAbrStreamingUrl.toUri(),
+                        streams.serverAbrStreamingUrl!!.toUri(),
                         "application/vnd.yt-ump",
                         streams
                     )
