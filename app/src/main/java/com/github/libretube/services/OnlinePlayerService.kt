@@ -236,9 +236,9 @@ open class OnlinePlayerService : AbstractPlayerService() {
     }
 
     override fun navigateVideo(videoId: String) {
+        stallWatcher?.stop()
         this.streams = null
         reextracted = false
-        setPlaybackError(null)
 
         super.navigateVideo(videoId)
     }

@@ -209,6 +209,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
         }
     }
 
+    private var playbackErrorSnackbar: Snackbar? = null
+
+    private fun dismissPlaybackError() {
+        playbackErrorSnackbar?.dismiss()
+        playbackErrorSnackbar = null
+    }
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             if (PlayerHelper.pipEnabled || PictureInPictureCompat.isInPictureInPictureMode(
@@ -241,6 +248,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (_binding == null) return
+            if (playbackState == Player.STATE_READY) dismissPlaybackError()
             if (playbackState == Player.STATE_BUFFERING && streams.isLive &&
                 playerController.duration - playerController.currentPosition < 700
             ) {
@@ -284,6 +293,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
             super.onPlaylistMetadataChanged(mediaMetadata)
 
             mediaMetadata.extras?.getString(IntentData.videoId)?.let {
+                if (!::videoId.isInitialized || videoId != it) dismissPlaybackError()
                 videoId = it
                 if (_binding != null) playerBackgroundBinding.autoplayCountdown.cancelAndHideCountdown()
 
@@ -308,16 +318,18 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
             if (isOffline || error.errorCode != AbstractPlayerService.ERROR_PLAYBACK_FAILED) return
             if (_binding == null || !isAdded) return
 
-            Snackbar.make(
+            dismissPlaybackError()
+            val failedVideoId = videoId
+            playbackErrorSnackbar = Snackbar.make(
                 binding.root,
                 error.localizedMessage ?: getString(R.string.unknown_error),
                 Snackbar.LENGTH_INDEFINITE
-            ).setAction(R.string.retry) { playNextVideo(videoId) }.show()
+            ).setAction(R.string.retry) { playNextVideo(failedVideoId) }.also { it.show() }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             super.onMediaItemTransition(mediaItem, reason)
-            if (mediaItem == null) {
+            if (mediaItem == null && _binding != null) {
                 toggleVideoInfoVisibility(false)
                 disableController()
                 binding.titleTextView.text = ""
@@ -1384,6 +1396,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
     }
 
     override fun onDestroyView() {
+        dismissPlaybackError()
         super.onDestroyView()
         _binding = null
     }

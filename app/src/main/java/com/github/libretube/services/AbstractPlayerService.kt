@@ -236,13 +236,19 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
      */
     @CallSuper
     open fun navigateVideo(videoId: String) {
+        isTransitioning = true
         sponsorBlockSegments = emptyList()
+        setPlaybackError(null)
 
         updatePlaylistMetadata {
             setExtras(bundleOf(IntentData.videoId to videoId))
         }
 
-        exoPlayer?.clearMediaItems()
+        exoPlayer?.let { player ->
+            // Reset ExoPlayer's own error before retrying or replacing a failed item.
+            if (player.playerError != null) player.stop()
+            player.clearMediaItems()
+        }
 
         this.videoId = videoId
 
