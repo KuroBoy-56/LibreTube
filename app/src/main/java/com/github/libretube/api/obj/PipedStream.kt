@@ -50,4 +50,10 @@ data class PipedStream(
         language = audioTrackLocale,
         downloadSize = contentLength
     )
+
+    // Source: https://gist.github.com/MartinEesmaa/2f4b261cb90a47e9c41ba115a011a4aa
+    fun isHdr(): Boolean {
+        val formatId = itag ?: return false
+        return formatId in 330..337 || formatId in 694..702
+    }
 }

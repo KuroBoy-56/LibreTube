@@ -250,7 +250,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (_binding == null) return
             if (playbackState == Player.STATE_READY) dismissPlaybackError()
-            if (playbackState == Player.STATE_BUFFERING && streams.isLive &&
+            if (playbackState == Player.STATE_BUFFERING && ::streams.isInitialized && streams.isLive &&
                 playerController.duration - playerController.currentPosition < 700
             ) {
                 playerController.setPlaybackSpeed(1f)
