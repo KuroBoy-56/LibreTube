@@ -10,6 +10,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.github.libretube.api.obj.Streams
 import com.github.libretube.player.SabrMediaSource
 import com.github.libretube.player.manifest.SabrManifest
@@ -55,6 +56,14 @@ object ShortsMediaSources {
                 HlsMediaSource.Factory(dataSourceFactory)
                     .setPlaylistParserFactory(YoutubeHlsPlaylistParser.Factory())
                     .createMediaSource(mediaItem)
+            }
+
+            StreamFallback.Kind.MP4 -> {
+                val mediaItem = MediaItem.Builder()
+                    .setUri(requireNotNull(streams.muxedMp4Url).toUri())
+                    .setMimeType(MimeTypes.VIDEO_MP4)
+                    .build()
+                ProgressiveMediaSource.Factory(dataSourceFactory).createMediaSource(mediaItem)
             }
         }
     }

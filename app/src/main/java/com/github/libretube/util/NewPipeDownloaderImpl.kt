@@ -55,7 +55,7 @@ class NewPipeDownloaderImpl : Downloader() {
                     response.headers.toMultimap(),
                     responseBodyToReturn,
                     response.request.url.toString()
-                )
+                ).withPlayerFallback(request)
             }
         }
     }

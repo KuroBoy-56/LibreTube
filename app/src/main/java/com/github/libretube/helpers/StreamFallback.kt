@@ -13,7 +13,7 @@ import com.github.libretube.api.obj.Streams
  * firmas, por eso es el respaldo más estable.
  */
 object StreamFallback {
-    enum class Kind { SABR, HLS, DASH }
+    enum class Kind { SABR, HLS, DASH, MP4 }
 
     // Tras un fallo de SABR, los videos siguientes empiezan por HLS durante un rato.
     private const val PREFER_HLS_MS = 30 * 60 * 1000L
@@ -23,7 +23,9 @@ object StreamFallback {
 
     fun kinds(streams: Streams): List<Kind> {
         val kinds = buildList {
-            if (!streams.isLive && streams.serverAbrStreamingUrl != null && streams.videoPlaybackUstreamerConfig != null) {
+            if (!streams.isLive && !streams.serverAbrStreamingUrl.isNullOrBlank() &&
+                !streams.videoPlaybackUstreamerConfig.isNullOrBlank()
+            ) {
                 add(Kind.SABR)
             }
             if (!streams.hls.isNullOrBlank()) add(Kind.HLS)
@@ -34,6 +36,8 @@ object StreamFallback {
                 streams.videoStreams.any { it.url?.startsWith("sabr://") != true }
             }
             if (hasDash) add(Kind.DASH)
+            // Último recurso para videos grabados, sin mezclar el MP4 con las pistas DASH.
+            if (!streams.isLive && !streams.muxedMp4Url.isNullOrBlank()) add(Kind.MP4)
         }
         val preferHls = System.currentTimeMillis() - sabrFailedAt < PREFER_HLS_MS
         return if (preferHls) kinds.sortedBy { it != Kind.HLS } else kinds

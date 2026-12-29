@@ -66,7 +66,7 @@ open class OnlinePlayerService : AbstractPlayerService() {
 
     private var fetchVideoInfoJob: Job? = null
 
-    // Fuentes del video actual (SABR, HLS de visionOS, DASH) y cuál se está usando.
+    // Fuentes del video actual en el orden que determina StreamFallback.
     private var sourceKinds: List<StreamFallback.Kind> = emptyList()
     private var sourceIndex = 0
     // Si ya se volvió a extraer el video (enlaces nuevos) tras fallar todas las fuentes.
@@ -377,6 +377,13 @@ open class OnlinePlayerService : AbstractPlayerService() {
                         this@OnlinePlayerService
                     )
                     val mediaItem = createMediaItem(dashUri, MimeTypes.APPLICATION_MPD, streams)
+                    exoPlayer?.setMediaItem(mediaItem)
+                }
+
+                StreamFallback.Kind.MP4 -> {
+                    val mediaItem = createMediaItem(
+                        requireNotNull(streams.muxedMp4Url).toUri(), MimeTypes.VIDEO_MP4, streams
+                    )
                     exoPlayer?.setMediaItem(mediaItem)
                 }
 

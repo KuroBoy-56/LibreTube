@@ -11,6 +11,7 @@ import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 @Parcelize
@@ -51,7 +52,11 @@ data class Streams(
     val previewFrames: List<PreviewFrames> = emptyList(),
     var isShort: Boolean = false,
     val serverAbrStreamingUrl: String? = null,
-    val videoPlaybackUstreamerConfig: String? = null
+    val videoPlaybackUstreamerConfig: String? = null,
+    // Enlace temporal de reproducción. No enviarlo en los metadatos de la sesión.
+    @Transient
+    @IgnoredOnParcel
+    val muxedMp4Url: String? = null
 ): Parcelable {
     @IgnoredOnParcel
     val isLive = livestream || duration <= 0

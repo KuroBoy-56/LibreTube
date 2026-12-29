@@ -50,8 +50,8 @@ android {
         applicationId = "com.ytlatmpx.kuropremium"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
-        versionName = "3.3.9"
+        versionCode = 37
+        versionName = "3.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", "YouTube Mod")
     }
@@ -167,6 +167,8 @@ dependencies {
 
     /* NewPipe Extractor */
     implementation(libs.newpipeextractor)
+    // NewPipe usa nanojson internamente y lo entrega en runtime, pero no lo expone al compilador.
+    compileOnly(libs.nanojson)
 
     /* Coil */
     coreLibraryDesugaring(libs.desugaring)

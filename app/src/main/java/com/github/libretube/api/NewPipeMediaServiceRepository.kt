@@ -32,8 +32,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import org.schabi.newpipe.extractor.InfoItem
+import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.channel.ChannelInfo
 import org.schabi.newpipe.extractor.channel.ChannelInfoItem
@@ -50,6 +52,7 @@ import org.schabi.newpipe.extractor.search.SearchInfo
 import org.schabi.newpipe.extractor.services.youtube.extractors.YoutubeStreamExtractor
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.ContentAvailability
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.VideoStream
@@ -57,6 +60,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.time.toKotlinInstant
 
+
+// NewPipe devuelve los MP4 con audio en videoStreams, separados de las pistas adaptativas.
+internal fun List<VideoStream>.findMuxedMp4Url(): String? = firstOrNull {
+    it.isUrl && !it.isVideoOnly() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+        it.format == MediaFormat.MPEG_4 && it.content.toHttpUrlOrNull()?.isHttps == true
+}?.content
 
 private fun VideoStream.toPipedStream() = PipedStream(
     url = content,
@@ -300,12 +309,13 @@ class NewPipeMediaServiceRepository : MediaServiceRepository {
             }.getOrElse { -1 } else -1
         }
         val (resp, dislikes) = Pair(respAsync.await(), dislikesAsync.await())
+        val uploadDate = resp.uploadDate?.offsetDateTime()
 
         Streams(
             title = resp.name,
-            description = resp.description.content,
+            description = resp.description?.content.orEmpty(),
             uploader = resp.uploaderName,
-            uploaderAvatar = resp.uploaderAvatars.maxBy { it.height }.url,
+            uploaderAvatar = resp.uploaderAvatars.maxByOrNull { it.height }?.url,
             uploaderUrl = resp.uploaderUrl.toID(),
             uploaderVerified = resp.isUploaderVerified,
             uploaderSubscriberCount = resp.uploaderSubscriberCount,
@@ -327,9 +337,9 @@ class NewPipeMediaServiceRepository : MediaServiceRepository {
             },
             visibility = resp.privacy.name.lowercase(),
             duration = resp.duration,
-            uploadTimestamp = resp.uploadDate.offsetDateTime().toInstant().toKotlinInstant(),
-            uploaded = resp.uploadDate.offsetDateTime().toEpochSecond() * 1000,
-            thumbnailUrl = resp.thumbnails.maxBy { it.height }.url,
+            uploadTimestamp = uploadDate?.toInstant()?.toKotlinInstant(),
+            uploaded = uploadDate?.toEpochSecond()?.times(1000),
+            thumbnailUrl = resp.thumbnails.maxByOrNull { it.height }?.url.orEmpty(),
             relatedStreams = resp.relatedItems
                 .filterIsInstance<StreamInfoItem>()
                 .map { item -> item.toStreamItem() },
@@ -342,6 +352,7 @@ class NewPipeMediaServiceRepository : MediaServiceRepository {
             },
             audioStreams = resp.audioStreams.map { it.toPipedStream() },
             videoStreams = resp.videoOnlyStreams.map { it.toPipedStream().copy(videoOnly = true) },
+            muxedMp4Url = resp.videoStreams.findMuxedMp4Url(),
             previewFrames = resp.previewFrames.map {
                 PreviewFrames(
                     it.urls,
