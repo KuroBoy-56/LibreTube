@@ -55,6 +55,7 @@ import org.schabi.newpipe.extractor.stream.ContentAvailability
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -336,6 +337,10 @@ class NewPipeMediaServiceRepository : MediaServiceRepository {
                 )
             },
             visibility = resp.privacy.name.lowercase(),
+            livestream = resp.streamType == StreamType.LIVE_STREAM ||
+                resp.streamType == StreamType.AUDIO_LIVE_STREAM,
+            isPostLive = resp.streamType == StreamType.POST_LIVE_STREAM ||
+                resp.streamType == StreamType.POST_LIVE_AUDIO_STREAM,
             duration = resp.duration,
             uploadTimestamp = uploadDate?.toInstant()?.toKotlinInstant(),
             uploaded = uploadDate?.toEpochSecond()?.times(1000),

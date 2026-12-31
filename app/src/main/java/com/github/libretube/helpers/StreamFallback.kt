@@ -23,13 +23,14 @@ object StreamFallback {
 
     fun kinds(streams: Streams): List<Kind> {
         val kinds = buildList {
-            if (!streams.isLive && !streams.serverAbrStreamingUrl.isNullOrBlank() &&
+            if (streams.isOnDemand && !streams.serverAbrStreamingUrl.isNullOrBlank() &&
                 !streams.videoPlaybackUstreamerConfig.isNullOrBlank()
             ) {
                 add(Kind.SABR)
             }
             if (!streams.hls.isNullOrBlank()) add(Kind.HLS)
-            val hasDash = if (streams.isLive) {
+            val hasDash = if (!streams.isOnDemand) {
+                // En un directo recién terminado solo es seguro usar un manifiesto ya publicado.
                 !streams.dash.isNullOrBlank()
             } else {
                 // "sabr://..." no se puede reproducir por DASH.

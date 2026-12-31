@@ -34,12 +34,16 @@ object ShortsMediaSources {
             }
 
             StreamFallback.Kind.DASH -> {
-                val dashUri = PlayerHelper.createDashSource(
-                    streams.copy(videoStreams = streams.videoStreams.filter {
-                        it.url?.startsWith("sabr://") != true
-                    }),
-                    context
-                )
+                val dashUri = if (!streams.isOnDemand) {
+                    requireNotNull(streams.dash).toUri()
+                } else {
+                    PlayerHelper.createDashSource(
+                        streams.copy(videoStreams = streams.videoStreams.filter {
+                            it.url?.startsWith("sabr://") != true
+                        }),
+                        context
+                    )
+                }
                 val mediaItem = MediaItem.Builder()
                     .setUri(dashUri)
                     .setMimeType(MimeTypes.APPLICATION_MPD)

@@ -43,6 +43,7 @@ import com.github.libretube.util.NowPlayingNotification
 import com.github.libretube.util.PauseableTimer
 import com.github.libretube.util.PlayingQueue
 import com.github.libretube.util.PlayingQueueMode
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -357,14 +358,15 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
 
     abstract suspend fun onServiceCreated(args: Bundle)
 
-    override fun onConnect(
+    override fun onConnectAsync(
         session: MediaSession,
         controller: MediaSession.ControllerInfo
-    ): MediaSession.ConnectionResult {
-        val connectionResult = super.onConnect(session, controller)
+    ): ListenableFuture<MediaSession.ConnectionResult> {
+        val resultBuilder = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+        val defaults = resultBuilder.build()
 
         val mediaNotificationSessionCommands =
-            connectionResult.availableSessionCommands.buildUpon()
+            defaults.availableSessionCommands.buildUpon()
                 .also { builder ->
                     builder.addSessionCommands(
                         listOf(
@@ -376,15 +378,16 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
                 }
                 .build()
 
-        val playerCommands = connectionResult.availablePlayerCommands.buildUpon()
+        val playerCommands = defaults.availablePlayerCommands.buildUpon()
             .add(Player.COMMAND_SEEK_TO_NEXT)
             .add(Player.COMMAND_SEEK_TO_PREVIOUS)
             .build()
 
-        return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-            .setAvailableSessionCommands(mediaNotificationSessionCommands)
-            .setAvailablePlayerCommands(playerCommands)
-            .build()
+        return Futures.immediateFuture(
+            resultBuilder.setAvailableSessionCommands(mediaNotificationSessionCommands)
+                .setAvailablePlayerCommands(playerCommands)
+                .build()
+        )
     }
 
     @OptIn(UnstableApi::class)
@@ -469,7 +472,14 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
         return super.onMediaButtonEvent(session, controllerInfo, intent)
     }
 
+    // Both a stop command and Android can request teardown of the same Media3 session.
+    private var isDestroyed = false
+
     override fun onDestroy() {
+        if (isDestroyed) return
+        isDestroyed = true
+        super.onDestroy()
+
         // wait for a short time before killing the mediaSession
         // as the playerController must be released before we finish the session
         // otherwise there would be a
@@ -497,8 +507,6 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
 
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
-
-            super.onDestroy()
         }
     }
 

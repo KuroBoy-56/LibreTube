@@ -56,10 +56,14 @@ data class Streams(
     // Enlace temporal de reproducción. No enviarlo en los metadatos de la sesión.
     @Transient
     @IgnoredOnParcel
-    val muxedMp4Url: String? = null
+    val muxedMp4Url: String? = null,
+    val isPostLive: Boolean = false
 ): Parcelable {
     @IgnoredOnParcel
     val isLive = livestream || duration <= 0
+
+    // A replay can already have a duration while its VOD segment index is still being built.
+    val isOnDemand: Boolean get() = !isLive && !isPostLive
 
     fun toDownloadItems(downloadData: DownloadData): List<DownloadItem> {
         val (id, videoFormat, videoQuality, audioFormat, audioQuality, audioTrackLocale, subCode) = downloadData

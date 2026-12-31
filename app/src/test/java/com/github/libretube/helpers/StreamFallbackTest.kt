@@ -68,6 +68,49 @@ class StreamFallbackTest {
     }
 
     @Test
+    fun postLiveSkipsUnfinishedIndexesUntilTheRecordingIsReady() {
+        val recording = vod().copy(
+            isPostLive = true,
+            hls = "https://example.invalid/replay.m3u8",
+            serverAbrStreamingUrl = "https://example.invalid/sabr",
+            videoPlaybackUstreamerConfig = "AQ==",
+            videoStreams = listOf(PipedStream(url = "https://example.invalid/track", videoOnly = true)),
+            muxedMp4Url = null
+        )
+        // A positive duration alone does not mean that segment indexes are ready.
+        assertEquals(listOf(Kind.HLS), StreamFallback.kinds(recording))
+        assertEquals(emptyList<Kind>(), StreamFallback.kinds(recording.copy(hls = null)))
+        assertEquals(
+            listOf(Kind.SABR, Kind.HLS, Kind.DASH),
+            StreamFallback.kinds(recording.copy(isPostLive = false))
+        )
+    }
+
+    @Test
+    fun postLiveRetainsPublishedBackupsWithoutSynthesizingDash() {
+        val recording = vod().copy(
+            isPostLive = true,
+            hls = "https://example.invalid/replay.m3u8",
+            dash = "https://example.invalid/replay.mpd"
+        )
+        assertEquals(listOf(Kind.HLS, Kind.DASH, Kind.MP4), StreamFallback.kinds(recording))
+        assertEquals(listOf(Kind.HLS, Kind.MP4), StreamFallback.kinds(recording.copy(dash = " ")))
+        assertEquals(listOf(Kind.HLS, Kind.DASH), StreamFallback.kinds(recording.copy(duration = 0)))
+    }
+
+    @Test
+    fun liveWithDurationUsesOnlyPublishedManifests() {
+        val live = vod().copy(
+            livestream = true,
+            hls = "https://example.invalid/live.m3u8",
+            dash = "https://example.invalid/live.mpd",
+            serverAbrStreamingUrl = "https://example.invalid/sabr",
+            videoPlaybackUstreamerConfig = "AQ=="
+        )
+        assertEquals(listOf(Kind.HLS, Kind.DASH), StreamFallback.kinds(live))
+    }
+
+    @Test
     fun ignoresIncompatibleSourcesAndKeepsTheOriginalHttpsUrl() {
         val incompatible = listOf(
             video(url = "sabr://18"),

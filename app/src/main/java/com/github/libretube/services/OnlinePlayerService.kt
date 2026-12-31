@@ -362,9 +362,9 @@ open class OnlinePlayerService : AbstractPlayerService() {
                     exoPlayer?.setMediaSource(mediaSource)
                 }
 
-                // 3. EN VIVO: el manifiesto DASH de YouTube
-                StreamFallback.Kind.DASH -> if (streams.isLive) {
-                    val dashUri = ProxyHelper.rewriteUrlUsingProxyPreference(streams.dash!!).toUri()
+                // 3. Directos y grabaciones en proceso usan el manifiesto publicado.
+                StreamFallback.Kind.DASH -> if (!streams.isOnDemand) {
+                    val dashUri = ProxyHelper.rewriteUrlUsingProxyPreference(requireNotNull(streams.dash)).toUri()
                     val mediaItem = createMediaItem(dashUri, MimeTypes.APPLICATION_MPD, streams)
                     exoPlayer?.setMediaItem(mediaItem)
                 } else {
