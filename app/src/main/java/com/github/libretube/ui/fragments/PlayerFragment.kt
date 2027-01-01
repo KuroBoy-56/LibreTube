@@ -573,7 +573,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
 
                 if (currentId == transitionStartId) {
                     commonPlayerViewModel.isMiniPlayerVisible.value = false
-                    binding.player.updateCurrentSubtitle(viewModel.currentCaptionId)
+                    binding.player.restoreCurrentSubtitle()
                     binding.player.useController = true
                     commonPlayerViewModel.setSheetExpand(true)
                     baseActivity.setPlayerContainerProgress(0f)
@@ -995,7 +995,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
 
         setAutoPlayCountdownEnabled(PlayerHelper.autoPlayCountdown)
 
-        binding.player.updateCurrentSubtitle(viewModel.currentCaptionId)
+        binding.player.restoreCurrentSubtitle()
 
         if (streams.category == Streams.CATEGORY_MUSIC) {
             playerController.setPlaybackSpeed(1f)
@@ -1306,7 +1306,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player), CustomPlayerCallback 
                 closedVideo = true
             }
 
-            binding.player.updateCurrentSubtitle(viewModel.currentCaptionId)
+            binding.player.restoreCurrentSubtitle()
 
             if (commonPlayerViewModel.isFullscreen.value != true) {
                 openOrCloseFullscreenDialog(false)

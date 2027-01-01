@@ -9,8 +9,11 @@ import com.github.libretube.helpers.PlayerHelper
 @UnstableApi
 class PlayerViewModel : ViewModel() {
 
+    // No choice uses the default. A choice with a null key means explicitly off.
+    data class CaptionChoice(val videoId: String, val key: String?)
+
     var segments = MutableLiveData<List<Segment>>()
-    var currentCaptionId: String? = null
+    var captionChoice: CaptionChoice? = null
     var sponsorBlockConfig = PlayerHelper.getSponsorBlockCategories()
 
     var isOrientationChangeInProgress = false

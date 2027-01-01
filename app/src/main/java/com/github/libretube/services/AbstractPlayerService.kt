@@ -15,6 +15,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -191,19 +192,22 @@ abstract class AbstractPlayerService : MediaLibraryService(), MediaLibrarySessio
 
             args.containsKey(PlayerCommand.SET_CAPTION_TRACK.name) -> {
                 val exoPlayer = exoPlayer ?: return
-
-                val captionId = args.getString(PlayerCommand.SET_CAPTION_TRACK.name)
-                val caption = PlayerHelper.getCaptionTracks(exoPlayer).firstOrNull { it.id == captionId }
+                val key = args.getString(PlayerCommand.SET_CAPTION_TRACK.name)
+                val caption = key?.let { requested ->
+                    PlayerHelper.getCaptionTracks(exoPlayer).firstOrNull { it.key == requested }
+                        ?: return // The tracks changed while the menu was open.
+                }
 
                 trackSelector?.updateParameters {
-                    val enableCaptions = caption != null
-
-                    if (enableCaptions) {
-                        setPreferredTextRoleFlags(caption.roleFlags)
-                        setPreferredTextLanguage(caption.language)
+                    clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    setPreferredTextLanguage(caption?.format?.language)
+                    setPreferredTextRoleFlags(caption?.format?.roleFlags ?: 0)
+                    setTrackTypeDisabled(C.TRACK_TYPE_TEXT, caption == null)
+                    if (caption != null) {
+                        setOverrideForType(
+                            TrackSelectionOverride(caption.group.mediaTrackGroup, caption.index)
+                        )
                     }
-
-                    setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !enableCaptions)
                 }
             }
 
